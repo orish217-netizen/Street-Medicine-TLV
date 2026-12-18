@@ -563,8 +563,7 @@ body { background:var(--page-glow) fixed; }
         <div id="pt-suggest" class="pt-suggest" style="display:none;"></div>
         <div id="pt-history" class="pt-history" style="display:none;"></div>
         <div class="chip-row" style="margin-top:8px;">
-          <button type="button" class="chip-btn big" onclick="setAnonName('אנונימי')">אנונימי</button>
-          <button type="button" class="chip-btn big" onclick="setAnonName('אנונימית')">אנונימית</button>
+          <button type="button" class="chip-btn big" onclick="setAnonName('אנונימי/ת')">אנונימי/ת</button>
         </div>
       </div>
       <div class="form-field" id="field-age">
@@ -986,7 +985,7 @@ const TREATMENT_PH = {
 };
 const TREATMENT_ALWAYS_LEFT = [];   // every treatment has its own "השארנו" box
 let curTreatments = [];
-const ANON_NAMES = ['אנונימי','אנונימית','אלמוני','אלמונית'];
+const ANON_NAMES = ['אנונימי/ת','אנונימי','אנונימית','אלמוני','אלמונית'];   // the last four: older records
 let curPatientId = null;
 
 // The name a treatment is counted under in supply totals (null = not a supply)
@@ -2301,9 +2300,7 @@ function setAnonName(v) {
   if (!el) return;
   el.value = v;
   clearFieldError('field-name');
-  // Auto-set gender based on anonymous label
-  if (v === 'אנונימי')  { curSex = ''; setSex('M', true); clearFieldError('field-sex'); }
-  if (v === 'אנונימית') { curSex = ''; setSex('F', true); clearFieldError('field-sex'); }
+  // Gender is chosen separately (the name says nothing about it)
   curPatientId = null; hidePatientSuggest();
   autoSaveEnc();
   updateEncHdr();
@@ -2400,7 +2397,7 @@ function toggleSubst(i) {
   if (o === 'אחר' && curSubst.includes(o)) document.getElementById('e-subst-other').focus();
 }
 
-function nameBlur() { /* name is only filled by typing or the אנונימי/ת buttons */ }
+function nameBlur() { /* name is only filled by typing or the אנונימי/ת button */ }
 
 // ══════════════════════════════════════════════
 // SUPPLY CHIPS
