@@ -186,6 +186,11 @@ button, .chip-btn, label { touch-action:manipulation; }
 .modal-sheet .field-wrap input,
     .modal-sheet .field-wrap textarea { width:100%; border:none; outline:none; font-size:16px; font-family:inherit; background:transparent; }
 .modal-sheet .field-wrap textarea { resize:none; min-height:56px; }
+#exp-leads { margin-top:4px; }
+.team-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; margin-top:8px; font-size:14px; font-weight:600; }
+.team-row span { white-space:nowrap; }
+.modal-sheet .field-wrap input.team-in { flex:1; min-width:90px; width:auto; border-bottom:1px solid var(--border); padding:4px 2px; }
+.modal-sheet .field-wrap input.team-lic { flex:0 0 84px; min-width:0; }
 .toast { position:fixed; bottom:calc(var(--safe-bottom) + 100px); left:50%; transform:translateX(-50%) translateY(8px); padding:10px 22px; font-size:15px; font-weight:600; z-index:400; white-space:nowrap; opacity:0; transition:opacity .2s, transform .2s; pointer-events:none; }
 .toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
 .toast.has-action.show { pointer-events:auto; }
@@ -716,9 +721,19 @@ body { background:var(--page-glow) fixed; }
 <div class="overlay" id="modal-export" onclick="closeModal('modal-export')">
   <div class="modal-sheet" onclick="event.stopPropagation()">
     <h3>שיתוף הדוח</h3>
-    <div class="field-wrap">
+    <div class="field-wrap" id="exp-team">
       <label>מי היה בסיור? <span class="req">*</span></label>
-      <input type="text" id="exp-volunteers" placeholder="שמות המתנדבים" autocomplete="off" oninput="setVolunteers(this.value); this.classList.remove('input-error')">
+      <div class="chip-row" id="exp-leads"></div>
+      <div class="team-row">
+        <span>רופא/ה:</span>
+        <input type="text" id="exp-doctor" class="team-in" autocomplete="off" oninput="setTeamField('doctor', this.value); if (!this.value.trim()) document.getElementById('exp-license').classList.remove('input-error')">
+        <span>מ.ר:</span>
+        <input type="text" id="exp-license" class="team-in team-lic" inputmode="numeric" autocomplete="off" oninput="setTeamField('doctor_license', this.value); this.classList.remove('input-error')">
+      </div>
+      <div class="team-row">
+        <span>מתנדבים ומתנדבות נוספים:</span>
+        <input type="text" id="exp-volunteers" class="team-in" autocomplete="off" oninput="setTeamField('volunteers', this.value)">
+      </div>
     </div>
     <button class="btn btn-accent" style="margin-bottom:12px;" onclick="printReport()"><i data-ic="file" data-cls="ic-gap"></i>שיתוף הדוח כ-PDF</button>
     <div class="export-links">
@@ -1158,7 +1173,7 @@ function renderHome() {
       <div class="card-row" onclick="openRound('${r.id}')">
         <div>
           <div class="card-title">${fmtDate(r.date)}</div>
-          ${r.volunteers ? `<div class="card-sub">${ic('user','ic-gap')}${r.volunteers}</div>` : ''}
+          ${teamText(r) ? `<div class="card-sub">${ic('user','ic-gap')}${ESC(teamText(r))}</div>` : ''}
           <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">
             ${medCount ? `<span class="badge b-treat">${medCount} רפואי${medCount!==1?'ים':''}</span>` : ''}
             ${socCount ? `<span class="badge badge-gray">${socCount} סוציאלי${socCount!==1?'ים':''}</span>` : ''}
@@ -1233,7 +1248,7 @@ function localISODate(d = new Date()) {
 
 // "+" on the home screen: a round dated today, opened right away
 function createRound() {
-  const r = { id: uid(), date: localISODate(), volunteers: '',
+  const r = { id: uid(), date: localISODate(), leads: [], doctor: '', doctor_license: '', volunteers: '',
               encounters: [], zula_events: [], contacts: [], summary: {},
               createdAt: nowISO(), updatedAt: nowISO() };
   DB.rounds.push(r); persist(DB);
@@ -1855,7 +1870,7 @@ function reportModel(r) {
   const now = new Date();
   return {
     date: fmtDate(r.date),
-    volunteers: (r.volunteers||'').trim(),
+    volunteers: teamText(r),
     sm, followups, countLine,
     meds: fmtTally(tallyMeds([r])),
     supplies: fmtTally(tallyNonMeds([r])),
@@ -1945,7 +1960,7 @@ function buildPrintHTML(r) {
   h += `<div class="pdf-card"><div class="rp-conf">מסמך רפואי חסוי · הופק ${ESC(m.generated)}</div>
         <div class="rp-head">${logo ? `<img src="${logo}" alt="">` : ''}<div>
           <div class="t">דוח סיור · ${ESC(m.date)}</div>
-          <div class="s">רפואת רחוב תל אביב${m.volunteers ? ' · מתנדבים: ' + ESC(m.volunteers) : ''}</div></div></div>${RP_WAVE}
+          <div class="s">רפואת רחוב תל אביב${m.volunteers ? ' · ' + ESC(m.volunteers) : ''}</div></div></div>${RP_WAVE}
         <div class="rp-tiles">${[[m.sm.total, 'מפגשים'], [m.sm.medical, 'רפואיים'], [m.sm.referrals, 'הפניות'], [m.sm.followups, 'פולו-אפים']]
           .map(([n, l], i) => `<div class="${i === 0 ? 'tot' : ''}"><b>${n}</b>${l}</div>`).join('')}</div></div>`;
   const sum = [['תרופות שהושארו', m.meds], ['ציוד', m.supplies], ['לפולו-אפ', m.followups.join('\n')], ['לסיור הבא', m.notes]].filter(([, v]) => v);
@@ -2963,26 +2978,69 @@ function toast(msg, action, kind) {
 function showAbout() { openModal('modal-about'); }
 
 // ── Export window: asks who was on the round (saved with the round) ──
+// Team: round leads (tap chips) · doctor + license no. · other volunteers (free text)
+const TEAM_LEADS = ['רוני-לי', 'יאנה'];
+function teamText(r) {
+  if (!r) return '';
+  const parts = [];
+  const leads = (r.leads || []).filter(Boolean);
+  if (leads.length) parts.push(leads.join(', '));
+  const doc = (r.doctor || '').trim(), lic = (r.doctor_license || '').trim();
+  if (doc || lic) parts.push(`רופא/ה: ${doc}${lic ? ` (מ.ר ${lic})` : ''}`.trim());
+  const vol = (r.volunteers || '').trim();
+  if (vol) parts.push(`מתנדבים: ${vol}`);
+  return parts.join(' · ');
+}
+function renderLeads() {
+  const r = DB.rounds.find(x=>x.id===curRoundId);
+  const sel = (r && r.leads) || [];
+  document.getElementById('exp-leads').innerHTML = TEAM_LEADS.map(n =>
+    `<button type="button" class="chip-btn big${sel.includes(n) ? ' on' : ''}" onclick="toggleLead('${n}')">${n}</button>`).join('');
+}
+function toggleLead(n) {
+  const r = DB.rounds.find(x=>x.id===curRoundId); if (!r) return;
+  const sel = new Set(r.leads || []);
+  sel.has(n) ? sel.delete(n) : sel.add(n);
+  r.leads = TEAM_LEADS.filter(x => sel.has(x));       // keep a fixed order
+  r.updatedAt = nowISO(); persist(DB);
+  document.getElementById('exp-team').classList.remove('input-error');
+  renderLeads();
+}
+function setTeamField(key, v) {
+  const r = DB.rounds.find(x=>x.id===curRoundId); if (!r) return;
+  r[key] = v; r.updatedAt = nowISO(); persist(DB);
+  document.getElementById('exp-team').classList.remove('input-error');
+}
 function openExport() {
   saveRound();
   const r = DB.rounds.find(x=>x.id===curRoundId); if (!r) return;
-  // Names are typed by hand for every round (no copying from earlier rounds)
+  // Names are entered for every round (no copying from earlier rounds)
+  document.getElementById('exp-doctor').value = r.doctor || '';
+  document.getElementById('exp-license').value = r.doctor_license || '';
   document.getElementById('exp-volunteers').value = r.volunteers || '';
+  document.getElementById('exp-team').classList.remove('input-error');
+  document.getElementById('exp-license').classList.remove('input-error');
+  renderLeads();
   openModal('modal-export');
 }
 function requireVolunteers() {
-  const r = DB.rounds.find(x=>x.id===curRoundId);
-  const inp = document.getElementById('exp-volunteers');
-  const v = (inp.value || (r && r.volunteers) || '').trim();
-  // A real name needs at least two letters — "...", "-" or "?" are not accepted
-  if (/\p{L}{2,}/u.test(v)) { setVolunteers(v); inp.classList.remove('input-error'); return true; }
-  inp.classList.add('input-error'); inp.focus();
-  toast(v ? 'נא לכתוב את שמות המתנדבים' : 'חסר: מי היה בסיור', null, 'error');
-  return false;
-}
-function setVolunteers(v) {
-  const r = DB.rounds.find(x=>x.id===curRoundId); if (!r) return;
-  r.volunteers = v; r.updatedAt = nowISO(); persist(DB);
+  const r = DB.rounds.find(x=>x.id===curRoundId); if (!r) return false;
+  // At least one person: a lead chip, or a real name (two letters or more) for the doctor or the volunteers
+  const named = v => /\p{L}{2,}/u.test((v || '').trim());
+  if (!((r.leads || []).length || named(r.doctor) || named(r.volunteers))) {
+    document.getElementById('exp-team').classList.add('input-error');
+    toast('חסר: מי היה בסיור', null, 'error');
+    return false;
+  }
+  document.getElementById('exp-team').classList.remove('input-error');
+  // A doctor's name needs a license number (no doctor → no license needed)
+  if ((r.doctor || '').trim() && !/\d/.test(r.doctor_license || '')) {
+    const lic = document.getElementById('exp-license');
+    lic.classList.add('input-error'); lic.focus();
+    toast('חסר: מ.ר של הרופא/ה', null, 'error');
+    return false;
+  }
+  return true;
 }
 
 // ══════════════════════════════════════════════
@@ -3003,7 +3061,10 @@ const XL_DICT = [
   ['rounds','round_id','מזהה הסיור'],
   ['rounds','date','תאריך הסיור (YYYY-MM-DD)'],
   ['rounds','month','חודש (YYYY-MM) — לטבלאות ציר'],
-  ['rounds','volunteers','מתנדבים'],
+  ['rounds','leads','מנהלות סיור'],
+  ['rounds','doctor','רופא/ה'],
+  ['rounds','doctor_license','מספר רישיון (מ.ר)'],
+  ['rounds','volunteers','מתנדבים ומתנדבות נוספים'],
   ['rounds','encounters','מספר מפגשים'],
   ['rounds','medical','מפגשים רפואיים (ניתן טיפול/תרופה)'],
   ['rounds','social','מפגשים סוציאליים (בלי טיפול/תרופה)'],
@@ -3072,7 +3133,8 @@ function buildWorkbookData(withNames) {
   const num = v => (v === '' || v == null || isNaN(+v)) ? '' : +v;
   [...DB.rounds].sort((a, b) => (a.date||'').localeCompare(b.date||'')).forEach(r => {
     const sm = computeSummary(r);
-    rounds.push({ round_id: r.id, date: date(r), month: month(r), volunteers: r.volunteers || '',
+    rounds.push({ round_id: r.id, date: date(r), month: month(r), leads: (r.leads || []).join(', '), doctor: r.doctor || '',
+      doctor_license: r.doctor_license || '', volunteers: r.volunteers || '',
       encounters: sm.total, medical: sm.medical, social: sm.social, referrals: sm.referrals,
       followups: sm.followups, zula_events: (r.zula_events||[]).length, notes: (r.summary||{}).notable || '' });
     (r.encounters||[]).forEach(e => {
