@@ -395,6 +395,9 @@ body { background:var(--page-glow) fixed; }
 .link-row { display:flex; gap:18px; flex-wrap:wrap; }
 .link-btn { background:none; border:none; padding:0 2px; min-height:44px; font-family:inherit; font-size:15px; font-weight:700; color:var(--link); text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
 .field-error .req { color:var(--err); }
+.sex-wrap.field-error { background:color-mix(in srgb, var(--err) 7%, transparent); border-right:3px solid var(--err); padding:2px 6px 6px; margin:0 -6px; border-radius:8px; }
+#sex-chips .chip-btn, #social-chips .chip-btn, #subst-chips .chip-btn { padding:0 6px; }
+#social-chips .chip-btn, #subst-chips .chip-btn { margin:0 0 6px 6px; padding:0 12px; }
 .round-strip { margin:6px 14px 0; padding:0 12px; min-height:34px; display:flex; align-items:center; justify-content:center; border-radius:12px; font-size:13px; font-weight:700; flex-shrink:0; background:var(--solid); color:var(--text); border:1.5px solid var(--frost-edge); }
 .home-hero { display:flex; align-items:center; gap:12px; padding:16px; margin-bottom:14px; border-radius:16px; background:var(--ink); color:var(--white); cursor:pointer; }
 .hero-logo { width:56px; height:56px; border-radius:999px; flex:none; background:var(--white); }
@@ -574,16 +577,25 @@ body { background:var(--page-glow) fixed; }
           <input type="number" inputmode="numeric" id="e-age-exact" class="exact-age" placeholder="אם ידוע"
                  oninput="setExactAge(this.value)">
         </div>
-        <label style="margin-top:10px;">מגדר</label>
-        <div class="chip-row">
-          <button type="button" id="sex-btn-M" class="chip-btn big" onclick="setSex('M')">גבר</button>
-          <button type="button" id="sex-btn-F" class="chip-btn big" onclick="setSex('F')">אשה</button>
+        <div id="field-sex" class="sex-wrap">
+          <label style="margin-top:10px;">מגדר <span class="req">*</span></label>
+          <div class="chip-grid" id="sex-chips" style="grid-template-columns:repeat(5,1fr)"></div>
         </div>
       </div>
       <div class="form-field" id="field-insurance">
         <label>קופ"ח <span class="req">*</span></label>
         <input type="hidden" id="e-insurance">
         <div id="ins-chips"></div>
+      </div>
+      <div class="form-field" id="field-social">
+        <label>רווחה</label>
+        <div class="chip-row" id="social-chips"></div>
+      </div>
+      <div class="form-field" id="field-subst">
+        <label>שימוש בחומרים</label>
+        <div class="chip-row" id="subst-chips"></div>
+        <input class="sub-input" type="text" id="e-subst-other" placeholder="אחר — איזה חומר?"
+               oninput="autoSaveEnc()" style="display:none;margin-top:4px;">
       </div>
     </div>
 
@@ -620,6 +632,12 @@ body { background:var(--page-glow) fixed; }
               </label>
             </div>
           </div>
+        </div>
+      </div>
+      <div class="chk-row" id="rehab-row" style="display:none" onclick="event.stopPropagation()">
+        <input type="checkbox" id="e-rehab" onchange="autoSaveEnc()">
+        <div style="flex:1">
+          <span class="chk-label" onclick="toggleChk('e-rehab')" style="font-weight:700;">מעוניין/ת בגמילה</span>
         </div>
       </div>
     </div>
@@ -941,7 +959,7 @@ let curSupChips    = [];  // medical encounter supply chips (legacy, kept for da
 // ── Supplies: ONE list for the whole app (encounter chips, zula, stats, exports)
 const SOCIAL_CHIP_GROUPS = [
   { label: 'אוכל ושתיה', chips: ['מים','מיץ','תה','סוכריות'] },
-  { label: 'סוציאלי',    chips: ['ספירטים','קונדומים','פלסטרים','גרביים','כפפות','חמצוואר / כובע'] },
+  { label: 'סוציאלי',    chips: ['ספירטים','קונדומים','פלסטרים','גרביים','כפפות','חמצוואר / כובע','שמיכת חירום','ערכת היגיינה','שקית חימום'] },
 ];
 const SUPPLY_CHIPS = SOCIAL_CHIP_GROUPS.flatMap(g => g.chips);
 // Legacy spellings → current name (old records / old zula events)
@@ -1386,6 +1404,7 @@ function createEnc() {
   const r = DB.rounds.find(x=>x.id===curRoundId); if(!r) return;
   const e = {
     id:uid(), name:'', location:'', age:'', sex:'', insurance:'',
+    social:[], substances:[], substances_other:'', rehab:false,
     cc:'', bp:'', hr:'', spo2:'', temp:'',
     exam:'', assessment:'',
     treatments:[], sup_chk:false, sup:'',
@@ -1420,6 +1439,11 @@ function openEnc(roundId, encId) {
   curSex = e.sex || '';
   renderSex();
   setInsurance(insHe(e.insurance) || '', true);
+  curSocial = [...(e.social || [])]; renderSocial();
+  curSubst = [...(e.substances || [])];
+  document.getElementById('e-subst-other').value = e.substances_other || '';
+  document.getElementById('e-rehab').checked = !!e.rehab;
+  renderSubst();
 
   document.getElementById('e-cc').value = e.cc||'';
   // Vitals: blood pressure is stored as "sys/dia"
@@ -1486,6 +1510,10 @@ function readEnc() {
     age_exact:     (v => (v > 0 && v < 120) ? String(v) : '')(parseInt(document.getElementById('e-age-exact').value, 10)),
     sex:           curSex,
     insurance:     document.getElementById('e-insurance').value,
+    social:        [...curSocial],
+    substances:    [...curSubst],
+    substances_other: curSubst.includes('אחר') ? document.getElementById('e-subst-other').value.trim() : '',
+    rehab:         curSubst.length > 0 && document.getElementById('e-rehab').checked,
     cc:            document.getElementById('e-cc').value,
     bp:            (sys || dia) ? `${sys}/${dia}` : '',
     hr:            document.getElementById('e-hr').value,
@@ -1526,7 +1554,7 @@ function fmtAge(a) {
 function cardAge(e) {
   const nm = (e.name || '').trim();
   const sex = e.sex || (nm === 'אנונימי' ? 'M' : nm === 'אנונימית' ? 'F' : '');
-  const w = sex === 'M' ? 'בן' : sex === 'F' ? 'בת' : '';
+  const w = sexWord(sex);
   const a = String(e.age || e.age_sex || '').trim();
   let core;
   if (e.age_exact)          core = String(e.age_exact);
@@ -1570,7 +1598,7 @@ function setAge(v, silent, keepExact) {
 }
 
 // ── Insurance (chips) ──
-const INS_OPTIONS = ['כללית','מכבי','מאוחדת','לאומית','אין קופ"ח','לא ידוע / לא שאלנו'];
+const INS_OPTIONS = ['כללית','מכבי','מאוחדת','לאומית','אין קופ"ח','חסר/ת מעמד','לא ידוע / לא שאלנו'];
 function setInsurance(v, silent) {
   document.getElementById('e-insurance').value = v;
   const btn = (o,i) => `<button type="button" class="chip-btn${v===o?' on':''}" onclick="setInsurance(INS_OPTIONS[${i}])">${o==='לא ידוע / לא שאלנו'?'לא ידוע':o}</button>`;
@@ -2219,10 +2247,16 @@ function pickPatient(id) {
   if (p.age) setAge(p.age, true);
   curSex = p.sex || ''; renderSex();
   if (p.insurance) setInsurance(p.insurance, true);
+  if (p.social) { curSocial = [...p.social]; renderSocial(); }
+  if (p.substances) {
+    curSubst = [...p.substances];
+    document.getElementById('e-subst-other').value = p.substances_other || '';
+    renderSubst();
+  }
   if (p.allergies && !document.getElementById('e-allergies').value.trim()) {
     document.getElementById('e-allergies').value = p.allergies; showAllergy(true); checkAllergyClash();
   }
-  ['field-name','field-age','field-insurance'].forEach(clearFieldError);
+  ['field-name','field-age','field-sex','field-insurance'].forEach(clearFieldError);
   hidePatientSuggest(); updateEncHdr(); autoSaveEnc(); renderPtHistory();
 }
 // Card under the name: who this is (age, HMO) + what happened last time
@@ -2235,7 +2269,7 @@ function renderPtHistory() {
   if (!prev.length) { box.style.display = 'none'; return; }
   const esc = x => String(x||'').replace(/&/g,'&amp;').replace(/</g,'&lt;');
   const last = prev[0];
-  const age = p.age_exact ? `בן/בת ${p.age_exact}`.replace('בן/בת', p.sex==='F'?'בת':p.sex==='M'?'בן':'גיל') : (fmtAge(p.age)||'');
+  const age = p.age_exact ? `בן/בת ${p.age_exact}`.replace('בן/בת', sexWord(p.sex)||'גיל') : (fmtAge(p.age)||'');
   const idLine = [age, insHe(p.insurance)].filter(Boolean).map(esc).join(' · ');
   const d = new Date(last.e.createdAt || last.r.date);
   const days = isNaN(d) ? null : Math.max(0, Math.round((Date.now() - d) / 864e5));
@@ -2257,6 +2291,7 @@ function linkPatient() {
   let p = e.patientId && DB.patients.find(x => x.id === e.patientId);
   if (!p) { p = { id: uid(), createdAt: nowISO() }; DB.patients.push(p); e.patientId = p.id; }
   Object.assign(p, { name: nm, age: e.age, age_exact: e.age_exact || p.age_exact || '', sex: e.sex, insurance: e.insurance,
+    social: [...(e.social || [])], substances: [...(e.substances || [])], substances_other: e.substances_other || '',
     allergies: (e.allergies || '').trim() || p.allergies || '', updatedAt: nowISO() });
   persist(DB);
 }
@@ -2267,8 +2302,8 @@ function setAnonName(v) {
   el.value = v;
   clearFieldError('field-name');
   // Auto-set gender based on anonymous label
-  if (v === 'אנונימי')  { curSex = ''; setSex('M', true); }
-  if (v === 'אנונימית') { curSex = ''; setSex('F', true); }
+  if (v === 'אנונימי')  { curSex = ''; setSex('M', true); clearFieldError('field-sex'); }
+  if (v === 'אנונימית') { curSex = ''; setSex('F', true); clearFieldError('field-sex'); }
   curPatientId = null; hidePatientSuggest();
   autoSaveEnc();
   updateEncHdr();
@@ -2285,7 +2320,8 @@ function encIsEmpty(e) {
   return txt.every(k => !String(e[k]||'').trim())
     && !(e.treatments||[]).length && !(e.welfare_chips||[]).length
     && !(e.photos||[]).length && !(e.ref_photos||[]).length && !e.ref_chk
-    && e.followup !== 'Yes' && !e.fu_slot && !e.refused && !String(e.allergies||'').trim();
+    && e.followup !== 'Yes' && !e.fu_slot && !e.refused && !String(e.allergies||'').trim()
+    && !(e.social||[]).length && !(e.substances||[]).length;
 }
 
 function validateEnc() {
@@ -2296,10 +2332,11 @@ function validateEnc() {
   const errors = [];
   if (!name) errors.push('field-name');
   if (!age)  errors.push('field-age');
+  if (!curSex) errors.push('field-sex');
   if (!ins)  errors.push('field-insurance');
 
   // Clear all first, then mark missing ones
-  ['field-name','field-age','field-insurance'].forEach(clearFieldError);
+  ['field-name','field-age','field-sex','field-insurance'].forEach(clearFieldError);
   errors.forEach(id => {
     const el = document.getElementById(id);
     if (el) el.classList.add('field-error');
@@ -2309,21 +2346,58 @@ function validateEnc() {
     // Scroll to first error
     const first = document.getElementById(errors[0]);
     if (first) first.scrollIntoView({ behavior:'smooth', block:'center' });
-    const names = { 'field-name':'שם', 'field-age':'גיל', 'field-insurance':'קופ"ח' };
+    const names = { 'field-name':'שם', 'field-age':'גיל', 'field-sex':'מגדר', 'field-insurance':'קופ"ח' };
     toast('חסר: ' + errors.map(id => names[id]).join(', '), null, 'error');
     return false;
   }
   return true;
 }
 
+// TM = טרנס (FTM) · TF = טרנסית (MTF) · O = אחר (also when unknown / not answered)
+const SEX_OPTIONS = [['M','גבר'], ['F','אשה'], ['TM','טרנס'], ['TF','טרנסית'], ['O','אחר']];
+function sexHe(v) { const o = SEX_OPTIONS.find(([k]) => k === v); return o ? o[1] : ''; }
+function sexWord(v) { return (v === 'M' || v === 'TM') ? 'בן' : (v === 'F' || v === 'TF') ? 'בת' : ''; }
 function renderSex() {
-  document.getElementById('sex-btn-M').classList.toggle('on', curSex==='M');
-  document.getElementById('sex-btn-F').classList.toggle('on', curSex==='F');
+  document.getElementById('sex-chips').innerHTML = SEX_OPTIONS.map(([k, l]) =>
+    `<button type="button" id="sex-btn-${k}" class="chip-btn${curSex===k?' on':''}" onclick="setSex('${k}')">${l}</button>`).join('');
 }
 function setSex(val, silent) {
   curSex = (curSex === val) ? '' : val;  // tap again = deselect
   renderSex();
-  if (!silent) autoSaveEnc();
+  if (!silent) { clearFieldError('field-sex'); autoSaveEnc(); }
+}
+
+// ── Welfare ties + substance use (optional; kept on the patient like קופ"ח) ──
+const SOCIAL_OPTIONS = ['מוכר/ת ברווחה','דרי רחוב','לוינסקי','סלעית','גגון'];
+const SUBST_OPTIONS  = ['קריסטל','נייס גאי','אלכוהול','קנאביס','אחר'];
+let curSocial = [], curSubst = [];
+function renderSocial() {
+  document.getElementById('social-chips').innerHTML = SOCIAL_OPTIONS.map((o, i) =>
+    `<button type="button" class="chip-btn${curSocial.includes(o)?' on':''}" onclick="toggleSocial(${i})">${o}</button>`).join('');
+}
+function toggleSocial(i) {
+  const o = SOCIAL_OPTIONS[i];
+  curSocial = curSocial.includes(o) ? curSocial.filter(x => x !== o) : SOCIAL_OPTIONS.filter(x => x === o || curSocial.includes(x));
+  renderSocial(); autoSaveEnc();
+}
+function renderSubst() {
+  document.getElementById('subst-chips').innerHTML = SUBST_OPTIONS.map((o, i) =>
+    `<button type="button" class="chip-btn${curSubst.includes(o)?' on':''}" onclick="toggleSubst(${i})">${o}</button>`).join('');
+  const other = document.getElementById('e-subst-other');
+  other.style.display = curSubst.includes('אחר') ? 'block' : 'none';
+  // "מעוניין/ת בגמילה" shows only when some substance is marked
+  const any = curSubst.length > 0;
+  document.getElementById('rehab-row').style.display = any ? 'flex' : 'none';
+  if (!any) document.getElementById('e-rehab').checked = false;
+}
+function toggleSubst(i) {
+  const o = SUBST_OPTIONS[i];
+  if (o === 'אחר' && curSubst.includes(o) && document.getElementById('e-subst-other').value.trim()) {
+    document.getElementById('e-subst-other').focus(); return;          // don't hide typed text
+  }
+  curSubst = curSubst.includes(o) ? curSubst.filter(x => x !== o) : SUBST_OPTIONS.filter(x => x === o || curSubst.includes(x));
+  renderSubst(); autoSaveEnc();
+  if (o === 'אחר' && curSubst.includes(o)) document.getElementById('e-subst-other').focus();
 }
 
 function nameBlur() { /* name is only filled by typing or the אנונימי/ת buttons */ }
@@ -3081,8 +3155,12 @@ const XL_DICT = [
   ['encounters','name','שם/כינוי (רק אם יוצא עם שמות)'],
   ['encounters','age_group','גיל משוער לפי עשור (50 = בשנות ה-50)'],
   ['encounters','age_exact','גיל מדויק (אם נרשם)'],
-  ['encounters','sex','מגדר'],
+  ['encounters','sex','מגדר (טרנס = FTM, טרנסית = MTF)'],
   ['encounters','insurance','קופת חולים'],
+  ['encounters','welfare','רווחה / מסגרת (מוכר/ת ברווחה, דרי רחוב, לוינסקי, סלעית, גגון)'],
+  ['encounters','substances','שימוש בחומרים'],
+  ['encounters','substances_other','חומר אחר (פירוט)'],
+  ['encounters','wants_rehab','מעוניין/ת בגמילה (1/0)'],
   ['encounters','type','רפואי / סוציאלי'],
   ['encounters','treatments','סיכום הטיפולים בטקסט (לקריאה; לניתוח — גיליון items)'],
   ['encounters','location','כתובת'],
@@ -3102,8 +3180,8 @@ const XL_DICT = [
   ['encounters','followup','האם נדרש פולו-אפ (1/0)'],
   ['encounters','followup_note','מה לבדוק בפולו-אפ'],
   ['encounters','followup_meeting','מפגש שנקבע (רביעי בבוקר / שני בערב ברציף)'],
-  ['encounters','photos','מספר תמונות'],
-  ['items','source','encounter = במפגש · zula = חלוקה בזולה'],
+  ['encounters','photos','מספר תמונות (מפגש + הפניה)'],
+  ['items','source','encounter = במפגש · zula = חלוקה בזולה · contact = רשומה ישנה'],
   ['items','source_id','מזהה המפגש או הזולה'],
   ['items','round_id','מזהה הסיור'],
   ['items','date','תאריך'],
@@ -3143,8 +3221,10 @@ function buildWorkbookData(withNames) {
         patient_id: e.patientId || '' };
       if (withNames) row.name = e.name || '';
       Object.assign(row, {
-        age_group: e.age || e.age_sex || '', age_exact: e.age_exact ? +e.age_exact : '', sex: e.sex === 'M' ? 'גבר' : e.sex === 'F' ? 'אשה' : '',
-        insurance: insHe(e.insurance), type: classifyEnc(e) === 'medical' ? 'רפואי' : 'סוציאלי',
+        age_group: e.age || e.age_sex || '', age_exact: e.age_exact ? +e.age_exact : '', sex: sexHe(e.sex),
+        insurance: insHe(e.insurance), welfare: (e.social || []).join(', '),
+        substances: (e.substances || []).join(', '), substances_other: e.substances_other || '',
+        wants_rehab: e.rehab ? 1 : 0, type: classifyEnc(e) === 'medical' ? 'רפואי' : 'סוציאלי',
         treatments: (e.treatments||[]).map(fmtTreatment).join('; '),
         location: e.location || '', lat: e.lat ?? '', lon: e.lon ?? '',
         chief_complaint: e.cc || '', findings: [e.exam, e.assessment].filter(Boolean).join('\n'),
@@ -3162,6 +3242,19 @@ function buildWorkbookData(withNames) {
       (e.welfare_chips||[]).forEach(c => items.push({ ...base, category: 'supply', item: SUPPLY_ALIASES[c] || c,
         detail: '', quantity: 1, left_with_patient: '' }));
       if ((e.welfare_text||'').trim()) items.push({ ...base, category: 'other', item: e.welfare_text.trim(),
+        detail: '', quantity: 1, left_with_patient: '' });
+      if (e.sup_chk) {                                   // older records (medical supply chips)
+        (e.sup_chips||[]).forEach(c => items.push({ ...base, category: 'supply', item: SUPPLY_ALIASES[c] || c,
+          detail: '', quantity: 1, left_with_patient: '' }));
+        if ((e.sup||'').trim()) items.push({ ...base, category: 'other', item: e.sup.trim(),
+          detail: '', quantity: 1, left_with_patient: '' });
+      }
+    });
+    (r.contacts||[]).forEach((c, i) => {                // very old records
+      const base = { source: 'contact', source_id: c.id || `${r.id}-c${i}`, round_id: r.id, date: date(r), month: month(r) };
+      (c.chips||[]).forEach(ch => items.push({ ...base, category: 'supply', item: SUPPLY_ALIASES[ch] || ch,
+        detail: '', quantity: 1, left_with_patient: '' }));
+      if ((c.sup_text||'').trim()) items.push({ ...base, category: 'other', item: c.sup_text.trim(),
         detail: '', quantity: 1, left_with_patient: '' });
     });
     (r.zula_events||[]).forEach(z => {
