@@ -586,15 +586,21 @@ body { background:var(--page-glow) fixed; }
         <input type="hidden" id="e-insurance">
         <div id="ins-chips"></div>
       </div>
-      <div class="form-field" id="field-social">
-        <label>רווחה</label>
-        <div class="chip-row" id="social-chips"></div>
-      </div>
-      <div class="form-field" id="field-subst">
-        <label>שימוש בחומרים</label>
-        <div class="chip-row" id="subst-chips"></div>
-        <input class="sub-input" type="text" id="e-subst-other" placeholder="אחר — איזה חומר?"
-               oninput="autoSaveEnc()" style="display:none;margin-top:4px;">
+      <div class="form-field" style="border-bottom:none;">
+        <div class="link-row">
+          <button type="button" id="social-toggle" class="link-btn" onclick="toggleSocialPanel()">＋ רווחה</button>
+          <button type="button" id="subst-toggle" class="link-btn" onclick="toggleSubstPanel()">＋ שימוש בחומרים</button>
+        </div>
+        <div id="social-panel" style="display:none;margin-top:10px;">
+          <label>רווחה</label>
+          <div class="chip-row" id="social-chips"></div>
+        </div>
+        <div id="subst-panel" style="display:none;margin-top:10px;">
+          <label>שימוש בחומרים</label>
+          <div class="chip-row" id="subst-chips"></div>
+          <input class="sub-input" type="text" id="e-subst-other" placeholder="אחר — איזה חומר?"
+                 oninput="autoSaveEnc()" style="display:none;margin-top:4px;">
+        </div>
       </div>
     </div>
 
@@ -1438,11 +1444,11 @@ function openEnc(roundId, encId) {
   curSex = e.sex || '';
   renderSex();
   setInsurance(insHe(e.insurance) || '', true);
-  curSocial = [...(e.social || [])]; renderSocial();
+  curSocial = [...(e.social || [])]; renderSocial(); showSocialPanel(curSocial.length > 0);
   curSubst = [...(e.substances || [])];
   document.getElementById('e-subst-other').value = e.substances_other || '';
   document.getElementById('e-rehab').checked = !!e.rehab;
-  renderSubst();
+  renderSubst(); showSubstPanel(curSubst.length > 0);
 
   document.getElementById('e-cc').value = e.cc||'';
   // Vitals: blood pressure is stored as "sys/dia"
@@ -2246,11 +2252,11 @@ function pickPatient(id) {
   if (p.age) setAge(p.age, true);
   curSex = p.sex || ''; renderSex();
   if (p.insurance) setInsurance(p.insurance, true);
-  if (p.social) { curSocial = [...p.social]; renderSocial(); }
+  if (p.social) { curSocial = [...p.social]; renderSocial(); showSocialPanel(curSocial.length > 0); }
   if (p.substances) {
     curSubst = [...p.substances];
     document.getElementById('e-subst-other').value = p.substances_other || '';
-    renderSubst();
+    renderSubst(); showSubstPanel(curSubst.length > 0);
   }
   if (p.allergies && !document.getElementById('e-allergies').value.trim()) {
     document.getElementById('e-allergies').value = p.allergies; showAllergy(true); checkAllergyClash();
@@ -2368,6 +2374,17 @@ function setSex(val, silent) {
 const SOCIAL_OPTIONS = ['מוכר/ת ברווחה','דרי רחוב','לוינסקי','סלעית','גגון'];
 const SUBST_OPTIONS  = ['קריסטל','נייס גאי','אלכוהול','קנאביס','אחר'];
 let curSocial = [], curSubst = [];
+// Collapsed like the vitals; open by themselves when something is already marked
+function showSocialPanel(open) {
+  document.getElementById('social-panel').style.display = open ? 'block' : 'none';
+  document.getElementById('social-toggle').textContent = open ? '− רווחה' : '＋ רווחה';
+}
+function showSubstPanel(open) {
+  document.getElementById('subst-panel').style.display = open ? 'block' : 'none';
+  document.getElementById('subst-toggle').textContent = open ? '− שימוש בחומרים' : '＋ שימוש בחומרים';
+}
+function toggleSocialPanel() { showSocialPanel(document.getElementById('social-panel').style.display === 'none'); }
+function toggleSubstPanel()  { showSubstPanel(document.getElementById('subst-panel').style.display === 'none'); }
 function renderSocial() {
   document.getElementById('social-chips').innerHTML = SOCIAL_OPTIONS.map((o, i) =>
     `<button type="button" class="chip-btn${curSocial.includes(o)?' on':''}" onclick="toggleSocial(${i})">${o}</button>`).join('');
